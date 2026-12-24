@@ -96,7 +96,7 @@
       sumarTodo();
       // El título queda siempre con aire debajo de la barra, tenga el margen que tenga la sección
       const t = $("h1, h2", meta), r = meta.getBoundingClientRect().top, falta = barra.offsetHeight + Math.max(34, innerHeight * .05) - (t ? t.getBoundingClientRect().top - r : 999);
-      const y = id === "inicio" ? 0 : r + scrollY - Math.max(0, falta, /^(demo|hacemos|contacto)$/.test(id) ? barra.offsetHeight * .35 : 0);
+      const y = id === "inicio" ? 0 : r + scrollY - Math.max(0, falta, /^(hacemos|contacto)$/.test(id) ? barra.offsetHeight * .35 : 0);
       scrollTo({ top: y, behavior: "instant" }); barrerArriba();
       try { history.replaceState(null, "", "#" + id); } catch (e) { /* sin historial, da igual */ }
       if (t) { t.tabIndex = -1; t.style.outline = "none"; t.focus({ preventScroll: true }); }
@@ -153,11 +153,12 @@
   // Se le muestra una miniatura invisible en un rato libre, mientras la persona mira la portada. Después se baja sin tirones
   async function precalentar(cuales) {
     if (quieta) return;
-    const caja = crear("div", { class: "tibio", "aria-hidden": "true" }, ...cuales.map((s) => crear("div", {}, $(s).cloneNode(true))));
+    const caja = crear("div", { class: "tibio", "aria-hidden": "true" }, ...cuales.map((s) => crear("div", {}, $(s).cloneNode(true))), crear("div", { class: "contacto", style: "padding:0" })); // el último, por su fondo en degradado
     for (const x of $$("[id]", caja)) x.removeAttribute("id");
     for (const x of $$('[loading="lazy"]', caja)) x.remove(); // que no adelante la descarga de las fotos
+    for (const x of $$(".cine", caja)) x.style.transform = "matrix3d(.9,.02,0,.0002,.01,.9,0,.0001,0,0,1,0,20,20,0,1)";
     caja.inert = true; document.body.append(caja);
-    for (let i = 0; i < 4; i++) await new Promise((r) => { requestAnimationFrame(r); setTimeout(r, 400); });
+    for (let i = 0; i < 4 && !apuro; i++) await new Promise((r) => { requestAnimationFrame(r); setTimeout(r, 400); }); // si ya está bajando, primero lo que falta
     caja.remove();
   }
 
@@ -176,7 +177,7 @@
     // Lo demás espera a que la V termine de entrar, salvo que la persona ya esté bajando
     for (const f of ["scroll", "touchmove", "wheel", "keydown"]) addEventListener(f, () => { apuro = true; }, { once: true, passive: true });
     for (let i = 0; i < 17 && !apuro; i++) await espera(100);
-    if (!apuro) await precalentar([".aparato", ".qr-escena", ".local", ".orden", ".tablero", "#lineas li"]);
+    if (!apuro) await precalentar([".cine", ".aparato", ".qr-escena", ".local", ".orden", ".tablero", "#lineas li"]);
     sumarDeAPoco();
   }
 
@@ -193,7 +194,7 @@
 
   /* ================= La demo: el video se ve en la pantalla del celular ================= */
   // Esquinas de esa pantalla en la foto, en fracción del ancho y del alto: arriba izquierda, arriba derecha, abajo derecha, abajo izquierda
-  const ESQUINAS = { compu: [[.4941, .0784], [.8098, .0678], [.8072, .8965], [.5047, .8798]], celu: [[.4467, .0788], [.8861, .0681], [.8851, .9483], [.4626, .9313]] };
+  const ESQUINAS = { compu: [[.7428, .2574], [.9031, .2529], [.8970, .8985], [.7411, .8873]], celu: [[.4480, .1684], [.8813, .1611], [.8816, .8946], [.4633, .8810]] };
   const par = $("#par"), cine = $("#cine"), video = $("#video"), ver = $("#ver"), angosta = matchMedia("(max-width: 699px)");
   function encajar() {
     const w = par.clientWidth, h = par.clientHeight, a = cine.offsetWidth, b = cine.offsetHeight; if (!w || !h) return;
@@ -206,25 +207,38 @@
     cine.classList.add("lista");
   }
   new ResizeObserver(encajar).observe(par);
-  // Se descarga recién cuando se está por ver. Corre una vez, sin sonido, y queda en el último cuadro
-  const cargarVideo = () => { if (!video.src) { video.src = "video/cabanas.mp4"; video.load(); } };
-  const correrVideo = () => { cargarVideo(); if (video.ended) video.currentTime = 0; return video.play().catch(() => {}); };
-  const alVideo = () => { const anda = !video.paused && !video.ended; ver.classList.toggle("anda", anda); ver.setAttribute("aria-label", anda ? "Pausar el video" : video.ended ? "Ver el video de nuevo" : "Ver el video"); };
-  for (const f of ["play", "pause", "ended"]) video.addEventListener(f, alVideo);
+  // Se descarga un poco antes de que se vea, así arranca sin esperar. Anda sin sonido y sin fin mientras está a la vista, y descansa cuando no
+  let frenado = false; // si lo frena la persona, no vuelve a andar solo
+  const cargarVideo = () => { if (!video.src) { video.preload = "auto"; video.src = "video/cabanas.mp4"; video.load(); } };
+  const correrVideo = () => { cargarVideo(); return video.play().catch(() => {}); };
+  const alVideo = () => { ver.classList.toggle("anda", !video.paused); ver.setAttribute("aria-label", video.paused ? "Ver el video" : "Pausar el video"); };
+  for (const f of ["play", "pause"]) video.addEventListener(f, alVideo);
   video.addEventListener("error", () => { ver.hidden = true; }); // si el equipo no puede con el video, queda la foto
-  const alternar = () => (video.paused || video.ended ? correrVideo() : video.pause()); ver.addEventListener("click", alternar); cine.addEventListener("click", alternar);
+  const alternar = () => { frenado = !video.paused; if (frenado) video.pause(); else correrVideo(); }; ver.addEventListener("click", alternar); cine.addEventListener("click", alternar);
   const ahorra = navigator.connection && navigator.connection.saveData;
-  const cineVisto = mirador((es) => { if (es.some((e) => e.isIntersecting)) { cineVisto.disconnect(); if (!quieta && !ahorra) correrVideo(); } }, { threshold: .55 }); cineVisto.observe(par);
+  const cerca = mirador((es) => { if (es.some((e) => e.isIntersecting)) { cerca.disconnect(); if (!quieta && !ahorra) cargarVideo(); } }, { rootMargin: "40% 0px" }); cerca.observe(par);
+  // Arranca cuando la página se queda quieta: prepararlo le cuesta un instante a la placa, y así no se siente al bajar
+  let aMano = false, reloj = 0; // aMano: la pantalla del video está a la vista
+  const arrancar = () => { clearTimeout(reloj); if (aMano && video.paused && !frenado && !quieta && !ahorra) reloj = setTimeout(correrVideo, 140); };
+  mirador((es) => { aMano = es[es.length - 1].isIntersecting; if (!aMano && !video.paused) video.pause(); arrancar(); }, { threshold: .25 }).observe(cine);
+  addEventListener("scroll", arrancar, { passive: true });
 
   /* ================= Mosaico ================= */
+  // Lo que se anima solo espera a que lo estén mirando: casi entero en pantalla y con la página quieta un momento
+  const aLaVista = (el, calma = 450) => new Promise((listo) => {
+    let dentro = false, reloj = 0;
+    const armar = () => { clearTimeout(reloj); if (dentro) reloj = setTimeout(() => { ojo.disconnect(); removeEventListener("scroll", armar); listo(); }, calma); };
+    const ojo = mirador((es) => { const e = es[es.length - 1]; dentro = e.intersectionRatio >= .8 || e.intersectionRect.height > innerHeight * .55; armar(); }, { threshold: [0, .4, .8, 1] });
+    addEventListener("scroll", armar, { passive: true }); ojo.observe(el);
+  });
   // Páginas web: de compu a celular
   const aparato = $("#aparato"), regla = $("#ancho-web"); let tocada = false;
   const poner = (k) => aparato.style.setProperty("--k", k.toFixed(3));
   regla.addEventListener("input", () => { tocada = true; poner(regla.value / 100); });
-  alVer.set($(".t-web"), async (deUna) => {
-    if (quieta || deUna) return; await espera(900);
+  alVer.set($(".t-web"), async () => {
+    if (quieta) return; await aLaVista(aparato); await espera(900); if (tocada || quieta) return;
     const tramo = (de, a, ms) => new Promise((fin) => { let t0; const paso = (t) => { if (tocada) return fin(); t0 = t0 ?? t; const q = Math.min(1, (t - t0) / ms), s = q < .5 ? 4 * q * q * q : 1 - Math.pow(-2 * q + 2, 3) / 2, k = de + (a - de) * s; regla.value = k * 100; poner(k); q < 1 ? requestAnimationFrame(paso) : fin(); }; requestAnimationFrame(paso); });
-    await tramo(0, 1, 1000); await espera(650); await tramo(1, 0, 900);
+    await tramo(0, 1, 1150); await espera(1500); await tramo(1, 0, 1000);
   });
 
   // Tu nombre en internet
@@ -237,9 +251,9 @@
   let escrito = false, nombreAMano = false;
   nombre.addEventListener("input", () => { escrito = true; dominio(nombre.value); if (!nombreAMano) { cNombre.value = nombre.value; frase(); } });
   nombre.addEventListener("focus", () => { if (!escrito) dominio(""); escrito = true; });
-  alVer.set($(".t-dominio"), async (deUna) => {
-    if (quieta || deUna) return; await espera(900);
-    const lista = ["Taller Don Luis", "Hostel El Río", "Panadería La Esquina"];
+  alVer.set($(".t-dominio"), async () => {
+    if (quieta) return; await aLaVista($(".nav-falsa")); await espera(300);
+    const lista = ["Gimnasio El Galpón", "Hostel El Río", "Panadería La Esquina"];
     for (const [n, t] of lista.entries()) {
       for (let i = 1; i <= t.length; i++) { if (escrito) return; dominio(t.slice(0, i)); await espera(48); }
       await espera(1100); if (n === lista.length - 1) return;
@@ -251,6 +265,7 @@
   // Cada caso: cuándo empieza y qué hace. Renglón: [función, texto, dibujo, qué pasó, detalle]
   const CASOS = [
     [["cuando", "entra un turno", "e-persona", "Ana pide un turno", "viernes, 10:30"], ["anotar", "en la agenda", "e-agenda", "Viernes 10:30, Ana", "queda reservado"], ["avisar", "por WhatsApp", "i-wa", "Tenés un turno nuevo", "te llega a vos"], ["recordar", "un día antes", "e-campana", "Mañana a las 10:30", "le llega a Ana"]],
+    [["cuando", "llega un mensaje", "i-ig", "Sofi pregunta un precio", "por Instagram"], ["responder", "al instante", "e-papel", "Le llegó la lista de precios", "en segundos"], ["anotar", "en la planilla", "e-tabla", "Sofi, interesada", "queda guardada"], ["avisar", "por WhatsApp", "i-wa", "Sofi quiere hablar con vos", "te llega a vos"]],
     [["cuando", "se vende algo", "e-bolsa", "Martín compró una lámpara", "$ 48.000"], ["descontar", "del stock", "e-caja", "Quedan 4 lámparas", "había 5"], ["enviar", "el comprobante", "e-papel", "Comprobante enviado", "le llega a Martín"], ["avisar", "si queda poco", "i-wa", "Conviene reponer lámparas", "te llega a vos"]],
     [["cuando", "llega una factura", "e-papel", "Factura de la luz", "entra por mail"], ["leer", "el total", "e-lupa", "$ 46.120", "vence el día 10"], ["sumar", "a la planilla", "e-tabla", "Gastos del mes, $ 162.320", "ya está sumada"], ["avisar", "antes de que venza", "i-wa", "Mañana vence la luz", "te llega a vos"]]
   ];
@@ -290,7 +305,7 @@
   /* ================= Ver sin animaciones ================= */
   const mov = $("#movimiento"); const rotulo = () => { mov.textContent = quieta ? "Ver con animaciones" : "Ver sin animaciones"; }; rotulo();
   mov.addEventListener("click", () => {
-    quieta = !quieta; raiz.classList.toggle("quieta", quieta); raiz.classList.toggle("anima", !quieta); Escena.quieta = quieta; if (quieta) correr();
+    quieta = !quieta; raiz.classList.toggle("quieta", quieta); raiz.classList.toggle("anima", !quieta); Escena.quieta = quieta; if (quieta) { correr(); video.pause(); }
     try { quieta ? localStorage.setItem("mov", "no") : localStorage.removeItem("mov"); } catch (e) { /* no se recuerda */ }
     rotulo();
   });
