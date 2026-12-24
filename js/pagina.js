@@ -41,8 +41,8 @@
     barrerArriba();
   }, { rootMargin: "0px 0px -14% 0px", threshold: .06 });
 
-  // En pantallas anchas, cada tira del mosaico y la escalera entran completas y en orden. En celular, pieza por pieza
-  const tiras = [...(matchMedia("(min-width: 1000px)").matches ? $$(".tira") : []), ...(matchMedia("(min-width: 700px)").matches ? $$(".escalera") : [])];
+  // En pantallas anchas, cada tira del mosaico y los tres pasos entran completos y en orden. En celular, uno por uno
+  const tiras = [...(matchMedia("(min-width: 1000px)").matches ? $$(".tira") : []), ...(matchMedia("(min-width: 700px)").matches ? $$(".pasos") : [])];
   const deTira = new Set(tiras.flatMap((t) => $$("[data-ve]", t)));
 
   /* ================= Arranque por partes ================= */
@@ -87,16 +87,19 @@
   abrir.addEventListener("click", () => abrirMenu(!menu.classList.contains("abierto")));
   addEventListener("keydown", (e) => { if (e.key === "Escape" && menu.classList.contains("abierto")) { abrirMenu(false); abrir.focus(); } });
 
-  let saltando = false;
+  let saltando = false, despues = null;
   async function saltar(id) {
-    const meta = document.getElementById(id); if (!meta || saltando) return;
+    const meta = document.getElementById(id); if (!meta) return;
+    if (saltando) { despues = id; return; } // si tocan dos enlaces seguidos, se va al último
     const conMenu = menu.classList.contains("abierto");
     const llegar = () => {
       sumarTodo();
-      const y = id === "inicio" ? 0 : meta.getBoundingClientRect().top + scrollY - (id === "contacto" || id === "probala" || id === "hacemos" ? barra.offsetHeight * .35 : 0);
+      // El título queda siempre con aire debajo de la barra, tenga el margen que tenga la sección
+      const t = $("h1, h2", meta), r = meta.getBoundingClientRect().top, falta = barra.offsetHeight + Math.max(34, innerHeight * .05) - (t ? t.getBoundingClientRect().top - r : 999);
+      const y = id === "inicio" ? 0 : r + scrollY - Math.max(0, falta, /^(demo|hacemos|contacto)$/.test(id) ? barra.offsetHeight * .35 : 0);
       scrollTo({ top: y, behavior: "instant" }); barrerArriba();
       try { history.replaceState(null, "", "#" + id); } catch (e) { /* sin historial, da igual */ }
-      const t = $("h1, h2", meta); if (t) { t.tabIndex = -1; t.style.outline = "none"; t.focus({ preventScroll: true }); }
+      if (t) { t.tabIndex = -1; t.style.outline = "none"; t.focus({ preventScroll: true }); }
     };
     if (quieta) { if (conMenu) abrirMenu(false); llegar(); return; }
     saltando = true;
@@ -113,6 +116,7 @@
     await Promise.race([sale.finished, espera(800)]);
     b.getAnimations().forEach((x) => x.cancel());
     telon.style.visibility = ""; saltando = false;
+    if (despues) { const d = despues; despues = null; saltar(d); }
   }
   document.addEventListener("click", (e) => {
     const a = e.target.closest('a[href^="#"]'); if (!a || e.ctrlKey || e.metaKey) return;
@@ -145,18 +149,14 @@
   const sin3d = () => raiz.classList.add("sin-3d");
   if (!hay3d) sin3d(); else Escena.preparada.then((ok) => { if (!ok) sin3d(); });
 
-  // La primera vez que hay que dibujar cada tipo de cosa (sombras, máscaras, tramas, cortes en diagonal), la placa de video se frena.
-  // Se le muestra una miniatura invisible: el celular, mientras la portada está a oscuras; el resto, en un rato libre. Después se baja sin tirones
+  // La primera vez que hay que dibujar cada tipo de cosa (sombras, tramas, cortes en diagonal), la placa de video se frena.
+  // Se le muestra una miniatura invisible en un rato libre, mientras la persona mira la portada. Después se baja sin tirones
   async function precalentar(cuales) {
     if (quieta) return;
-    const caja = crear("div", { class: "tibio", "aria-hidden": "true" }, ...cuales.map((s) => crear("div", {}, $(s).cloneNode(true)))), va = { duration: 300, iterations: Infinity };
+    const caja = crear("div", { class: "tibio", "aria-hidden": "true" }, ...cuales.map((s) => crear("div", {}, $(s).cloneNode(true))));
     for (const x of $$("[id]", caja)) x.removeAttribute("id");
-    // Las fotos que faltan se reemplazan por una que ya está: se prueba el dibujo sin adelantar descargas
-    for (const x of $$('[loading="lazy"]', caja)) if (cuales.length > 2) { x.removeAttribute("loading"); x.src = "img/lampara.webp"; } else x.remove();
-    const pantalla = $(".pantalla", caja), telon = crear("div", { class: "velo v-lumbre" });
+    for (const x of $$('[loading="lazy"]', caja)) x.remove(); // que no adelante la descarga de las fotos
     caja.inert = true; document.body.append(caja);
-    if (pantalla) { pantalla.append(telon); animar(telon, [{ transform: "translateX(-40%)" }, { transform: "none" }], va); } // lo que se mueve usa otro camino en la placa
-    for (const x of [...caja.children].slice(0, 2)) animar(x, [{ opacity: .8 }, { opacity: 1 }], va);
     for (let i = 0; i < 4; i++) await new Promise((r) => { requestAnimationFrame(r); setTimeout(r, 400); });
     caja.remove();
   }
@@ -164,10 +164,9 @@
   async function empezar() {
     // Al recargar o volver atrás la página tiene que estar entera desde el principio, para quedar donde estaba
     if (/reload|back/.test((performance.getEntriesByType("navigation")[0] || {}).type)) sumarTodo();
-    const tibio = precalentar(["#celu", ".tarjeta"]);
     // La letra expandida define el título: se la espera, pero no más de lo razonable
     try { await Promise.race([Promise.all([document.fonts.load('700 40px Archivo'), document.fonts.load('400 18px Archivo')]), espera(1400)]); } catch (e) { /* sigue con la de respaldo */ }
-    await tibio; hallado = null;
+    hallado = null;
     // Si la pestaña se abrió atrás de otra, la V espera armada y hace su entrada recién cuando la miran
     if (document.hidden) { Escena.lista(); document.addEventListener("visibilitychange", () => Escena.entrada(), { once: true }); } else Escena.entrada();
     portada.classList.add("lista"); $("h1").classList.add("ve");
@@ -177,7 +176,7 @@
     // Lo demás espera a que la V termine de entrar, salvo que la persona ya esté bajando
     for (const f of ["scroll", "touchmove", "wheel", "keydown"]) addEventListener(f, () => { apuro = true; }, { once: true, passive: true });
     for (let i = 0; i < 17 && !apuro; i++) await espera(100);
-    if (!apuro) await precalentar([".aparato", ".qr-escena", ".local", ".orden", ".tablero", ".boceto", ".salida", "#lineas li", "#taller .foto"]);
+    if (!apuro) await precalentar([".aparato", ".qr-escena", ".local", ".orden", ".tablero", "#lineas li"]);
     sumarDeAPoco();
   }
 
@@ -192,11 +191,30 @@
   portada.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") portada.style.cursor = sobreVioleta(e) ? "pointer" : ""; }, { passive: true });
   for (const [ev, si] of [["pointerenter", true], ["pointerleave", false], ["focus", true], ["blur", false]]) cta.addEventListener(ev, (e) => { if (e.pointerType !== "touch") Escena.levantar(si); });
 
-  /* ================= Probala: los seis negocios están en taller.js ================= */
-  alVer.set($("#taller"), Taller.presentar);
-  // El negocio que probó queda puesto en la frase de contacto
-  const COMO = { tienda: "un comercio", peluqueria: "una peluquería", cabanas: "unas cabañas", consultorio: "un consultorio", taller: "un taller", restaurante: "un restaurante" };
-  Taller.alElegir = (id) => { if (!rubroAMano) { rubro.value = COMO[id]; frase(); } };
+  /* ================= La demo: el video se ve en la pantalla del celular ================= */
+  // Esquinas de esa pantalla en la foto, en fracción del ancho y del alto: arriba izquierda, arriba derecha, abajo derecha, abajo izquierda
+  const ESQUINAS = { compu: [[.4941, .0784], [.8098, .0678], [.8072, .8965], [.5047, .8798]], celu: [[.4467, .0788], [.8861, .0681], [.8851, .9483], [.4626, .9313]] };
+  const par = $("#par"), cine = $("#cine"), video = $("#video"), ver = $("#ver"), angosta = matchMedia("(max-width: 699px)");
+  function encajar() {
+    const w = par.clientWidth, h = par.clientHeight, a = cine.offsetWidth, b = cine.offsetHeight; if (!w || !h) return;
+    const [p, q, r, s] = (angosta.matches ? ESQUINAS.celu : ESQUINAS.compu).map(([x, y]) => [x * w, y * h]);
+    // Perspectiva que lleva un rectángulo derecho a esas cuatro esquinas
+    const dx1 = q[0] - r[0], dx2 = s[0] - r[0], sx = p[0] - q[0] + r[0] - s[0], dy1 = q[1] - r[1], dy2 = s[1] - r[1], sy = p[1] - q[1] + r[1] - s[1];
+    const den = dx1 * dy2 - dx2 * dy1, g = (sx * dy2 - dx2 * sy) / den, k = (dx1 * sy - sx * dy1) / den;
+    cine.style.transform = `matrix3d(${[(q[0] - p[0] + g * q[0]) / a, (q[1] - p[1] + g * q[1]) / a, 0, g / a, (s[0] - p[0] + k * s[0]) / b, (s[1] - p[1] + k * s[1]) / b, 0, k / b, 0, 0, 1, 0, p[0], p[1], 0, 1].join()})`;
+    ver.style.transform = `translate(${(p[0] + q[0] + r[0] + s[0]) / 4}px, ${(p[1] + q[1] + r[1] * 1.6 + s[1] * 1.6) / 5.2}px)`;
+    cine.classList.add("lista");
+  }
+  new ResizeObserver(encajar).observe(par);
+  // Se descarga recién cuando se está por ver. Corre una vez, sin sonido, y queda en el último cuadro
+  const cargarVideo = () => { if (!video.src) { video.src = "video/cabanas.mp4"; video.load(); } };
+  const correrVideo = () => { cargarVideo(); if (video.ended) video.currentTime = 0; return video.play().catch(() => {}); };
+  const alVideo = () => { const anda = !video.paused && !video.ended; ver.classList.toggle("anda", anda); ver.setAttribute("aria-label", anda ? "Pausar el video" : video.ended ? "Ver el video de nuevo" : "Ver el video"); };
+  for (const f of ["play", "pause", "ended"]) video.addEventListener(f, alVideo);
+  video.addEventListener("error", () => { ver.hidden = true; }); // si el equipo no puede con el video, queda la foto
+  const alternar = () => (video.paused || video.ended ? correrVideo() : video.pause()); ver.addEventListener("click", alternar); cine.addEventListener("click", alternar);
+  const ahorra = navigator.connection && navigator.connection.saveData;
+  const cineVisto = mirador((es) => { if (es.some((e) => e.isIntersecting)) { cineVisto.disconnect(); if (!quieta && !ahorra) correrVideo(); } }, { threshold: .55 }); cineVisto.observe(par);
 
   /* ================= Mosaico ================= */
   // Páginas web: de compu a celular
@@ -216,7 +234,7 @@
     const s = llano(t).slice(0, 30) || "tunegocio"; url.textContent = s; pest.textContent = t.trim() || "Tu negocio"; inicial.textContent = (t.trim()[0] || "T").toUpperCase();
     url.parentNode.style.setProperty("--q", Math.min(1, 22 / (s.length + 9)).toFixed(3)); // un nombre largo se achica para entrar entero
   }
-  let escrito = false, nombreAMano = false, rubroAMano = false;
+  let escrito = false, nombreAMano = false;
   nombre.addEventListener("input", () => { escrito = true; dominio(nombre.value); if (!nombreAMano) { cNombre.value = nombre.value; frase(); } });
   nombre.addEventListener("focus", () => { if (!escrito) dominio(""); escrito = true; });
   alVer.set($(".t-dominio"), async (deUna) => {
@@ -261,9 +279,9 @@
   function frase(sinMedir) {
     if (sinMedir !== true) medirCampos();
     const n = cNombre.value.trim();
-    enviar.href = "https://wa.me/5493546562197?text=" + encodeURIComponent(`Hola, tengo ${rubro.value} y quiero ${quiero.value}.${n ? ` Se llama ${n}.` : ""}`);
+    enviar.href = "https://wa.me/5493546562197?text=" + encodeURIComponent(`Hola, tengo ${rubro.value} y quiero ${quiero.value}.${n ? ` Se llama ${n}.` : ""} ¿Me hacen la demo sin costo?`);
   }
-  rubro.addEventListener("change", () => { rubroAMano = true; frase(); }); quiero.addEventListener("change", () => frase());
+  rubro.addEventListener("change", () => frase()); quiero.addEventListener("change", () => frase());
   cNombre.addEventListener("input", () => { nombreAMano = true; frase(); });
   $("#mensaje").addEventListener("submit", (e) => { e.preventDefault(); enviar.click(); });
   frase(true); if (document.fonts) document.fonts.ready.then(() => setTimeout(() => { if (!partes.some((s) => s.id === "contacto")) medirCampos(); }, 60));

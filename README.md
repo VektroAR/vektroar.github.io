@@ -6,6 +6,6 @@ https://vektroar.github.io/
 
 Hecha con HTML, CSS y JavaScript, sin librerías. La V de la portada se calcula en vivo con WebGL.
 
-Los negocios, precios y clientes que aparecen en "Probala" son de ejemplo.
+Los negocios que aparecen son de ejemplo. Las imágenes y el video son 3D propios.
 
-Letras: Archivo, Young Serif, Fraunces, Gloock, Marcellus y Hanken Grotesk (SIL Open Font License, https://openfontlicense.org).
+Letras: Archivo, Young Serif, Fraunces y Hanken Grotesk (SIL Open Font License, https://openfontlicense.org).
